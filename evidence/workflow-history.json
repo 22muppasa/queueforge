@@ -1,0 +1,159 @@
+[
+  {
+    "revision": 1,
+    "occurred_at": "2026-12-26T18:51:09.612Z",
+    "event": "tick",
+    "snapshot": {
+      "jobs": [
+        {
+          "id": "e03f90af-f4ba-4664-80dc-8997dfbd0bcd",
+          "name": "readme",
+          "result": null,
+          "status": "queued",
+          "attempts": 0
+        },
+        {
+          "id": "1adf9537-7991-4d17-ba73-120710bde0bf",
+          "name": "security",
+          "result": null,
+          "status": "queued",
+          "attempts": 0
+        }
+      ],
+      "state": "active",
+      "waiting": []
+    }
+  },
+  {
+    "revision": 2,
+    "occurred_at": "2026-12-26T18:51:14.315Z",
+    "event": "tick",
+    "snapshot": {
+      "jobs": [
+        {
+          "id": "e03f90af-f4ba-4664-80dc-8997dfbd0bcd",
+          "name": "readme",
+          "result": {
+            "words": 2042,
+            "headings": 19
+          },
+          "status": "succeeded",
+          "attempts": 1
+        },
+        {
+          "id": "1adf9537-7991-4d17-ba73-120710bde0bf",
+          "name": "security",
+          "result": {
+            "words": 416,
+            "headings": 6
+          },
+          "status": "succeeded",
+          "attempts": 1
+        }
+      ],
+      "state": "active",
+      "waiting": [
+        {
+          "name": "report",
+          "type": "workflow_report",
+          "digest": "5a700ed7a546423c5fe7971941bcfa0c8ede1b67cf4d7b9a62c6c730692b13ba",
+          "payload": {
+            "inputs": [
+              {
+                "name": "readme",
+                "words": 2042,
+                "headings": 19
+              },
+              {
+                "name": "security",
+                "words": 416,
+                "headings": 6
+              }
+            ]
+          },
+          "approval": true
+        }
+      ]
+    }
+  },
+  {
+    "revision": 3,
+    "occurred_at": "2026-12-26T18:51:14.869Z",
+    "event": "approve:report",
+    "snapshot": {
+      "jobs": [
+        {
+          "id": "e03f90af-f4ba-4664-80dc-8997dfbd0bcd",
+          "name": "readme",
+          "result": {
+            "words": 2042,
+            "headings": 19
+          },
+          "status": "succeeded",
+          "attempts": 1
+        },
+        {
+          "id": "efb57956-4aa3-4fed-b355-5e394038f679",
+          "name": "report",
+          "result": null,
+          "status": "queued",
+          "attempts": 0
+        },
+        {
+          "id": "1adf9537-7991-4d17-ba73-120710bde0bf",
+          "name": "security",
+          "result": {
+            "words": 416,
+            "headings": 6
+          },
+          "status": "succeeded",
+          "attempts": 1
+        }
+      ],
+      "state": "active",
+      "waiting": []
+    }
+  },
+  {
+    "revision": 4,
+    "occurred_at": "2026-12-26T18:51:15.509Z",
+    "event": "tick",
+    "snapshot": {
+      "jobs": [
+        {
+          "id": "e03f90af-f4ba-4664-80dc-8997dfbd0bcd",
+          "name": "readme",
+          "result": {
+            "words": 2042,
+            "headings": 19
+          },
+          "status": "succeeded",
+          "attempts": 1
+        },
+        {
+          "id": "efb57956-4aa3-4fed-b355-5e394038f679",
+          "name": "report",
+          "result": {
+            "documents": 2,
+            "total_words": 2458,
+            "without_headings": []
+          },
+          "status": "succeeded",
+          "attempts": 1
+        },
+        {
+          "id": "1adf9537-7991-4d17-ba73-120710bde0bf",
+          "name": "security",
+          "result": {
+            "words": 416,
+            "headings": 6
+          },
+          "status": "succeeded",
+          "attempts": 1
+        }
+      ],
+      "state": "succeeded",
+      "waiting": []
+    }
+  }
+]

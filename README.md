@@ -8,9 +8,13 @@ A TypeScript job queue with PostgreSQL as the source of truth. What happens if a
 
 The demo handler deduplicates its database write. External side effects need their own idempotency mechanism. The dashboard labels its built-in telemetry when the API is unreachable.
 
+## From jobs to workflows
+
+[Run the document review](docs/workflows.md) to see two parallel steps, a checkpoint and an approval tied to the exact report inputs. [Three local trials](evidence/workflow-trials.json) verified 300 automatic joins over 900 jobs. The [four recorded checkpoints](evidence/workflow-history.json) show the separate approval path.
+
 ## Verified result
 
-The checked-in evidence was produced on September 5, 2026—not estimated:
+The original queue trials ran on September 5, 2026.
 
 - 31/31 crash, fencing, idempotency, retry, DLQ, cancellation, and persistence assertions passed.
 - Two different workers were hard-killed with SIGKILL while processing.
@@ -141,6 +145,8 @@ This is capped exponential backoff with full jitter, used to avoid synchronized 
 
 | Type | Purpose |
 |---|---|
+| `markdown_stats` | Count words and heading lines in a supplied text. |
+| `workflow_report` | Join document counts after dependency checks. |
 | `noop` | Optional delay, then success. Used for baseline load measurement. |
 | `flaky` | Fails retryably through a requested attempt, then succeeds. |
 | `always_fail` | Produces retryable or permanent failures for retry/DLQ tests. |
