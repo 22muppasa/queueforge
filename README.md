@@ -1,8 +1,12 @@
 # QueueForge
 
-QueueForge is a compact, working distributed background-job system built to expose the hard parts usually hidden by Celery or Sidekiq: durable submission, concurrent claiming, bounded retries, fencing leases, crash recovery, idempotency, dead letters, persistence, observability, and honest performance measurement.
+A TypeScript job queue with PostgreSQL as the source of truth. What happens if a worker commits a result and dies before acknowledging the job?
 
-The implementation is TypeScript/Node.js with PostgreSQL as the sole durable source of truth. The supplied Compose topology runs one API, three independently killable workers, and PostgreSQL. A responsive operations dashboard shows live data when the local API is reachable and clearly labels its built-in demo telemetry when it is not.
+![Worker A commits a write and dies. Its lease expires. Worker B retries under a new generation. Two executions leave one durable effect.](docs/recovery.svg)
+
+[31/31 recovery checks](evidence/recovery-proof.md) · [Load trials](evidence/benchmark-results.md) · [Run locally](#run-it) · [Architecture](docs/architecture.md) · [Security](SECURITY.md)
+
+The demo handler deduplicates its database write. External side effects need their own idempotency mechanism. The dashboard labels its built-in telemetry when the API is unreachable.
 
 ## Verified result
 
