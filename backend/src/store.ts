@@ -98,7 +98,7 @@ export class QueueStore {
     });
   }
 
-  private async insertJob(client: PoolClient, id: string, input: SubmitJob): Promise<void> {
+  async insertJob(client: PoolClient, id: string, input: SubmitJob): Promise<void> {
     await client.query(
       `INSERT INTO jobs
         (id, client_id, queue, type, payload, status, priority, available_at,
@@ -350,42 +350,44 @@ export class QueueStore {
   }
 
   async cancel(id: string): Promise<{ job: Job; outcome: 'cancelled' | 'requested' | 'terminal' }> {
-    return transaction(this.pool, async (client) => {
-      const locked = await client.query<Job>(`SELECT * FROM jobs WHERE id = $1 FOR UPDATE`, [id]);
-      const current = locked.rows[0];
-      if (!current) throw new JobNotFoundError('Job not found');
-      if (['succeeded', 'dead_lettered', 'cancelled'].includes(current.status)) {
-        const job = await this.getJobWithClient(client, id);
-        return { job: job!, outcome: 'terminal' };
-      }
-      if (current.status === 'running') {
-        if (!current.cancel_requested_at) {
-          await client.query(
-            `UPDATE jobs SET cancel_requested_at = clock_timestamp(), updated_at = clock_timestamp(), revision = revision + 1 WHERE id = $1`,
-            [id],
-          );
-          await client.query(
-            `INSERT INTO job_events(job_id, type, from_status, to_status, attempt_no, worker_id)
-             VALUES ($1, 'cancellation_requested', 'running', 'running', $2, $3)`,
-            [id, current.attempts_started, current.lease_owner],
-          );
-        }
-        const job = await this.getJobWithClient(client, id);
-        return { job: job!, outcome: 'requested' };
-      }
-      await client.query(
-        `UPDATE jobs SET status = 'cancelled', finished_at = clock_timestamp(), cancel_requested_at = NULL,
-                         updated_at = clock_timestamp(), revision = revision + 1 WHERE id = $1`,
-        [id],
-      );
-      await client.query(
-        `INSERT INTO job_events(job_id, type, from_status, to_status, attempt_no)
-         VALUES ($1, 'cancelled', $2, 'cancelled', $3)`,
-        [id, current.status, current.attempts_started || null],
-      );
+    return transaction(this.pool, client => this.cancelInTransaction(client, id));
+  }
+
+  async cancelInTransaction(client: PoolClient, id: string): Promise<{ job: Job; outcome: 'cancelled' | 'requested' | 'terminal' }> {
+    const locked = await client.query<Job>(`SELECT * FROM jobs WHERE id = $1 FOR UPDATE`, [id]);
+    const current = locked.rows[0];
+    if (!current) throw new JobNotFoundError('Job not found');
+    if (['succeeded', 'dead_lettered', 'cancelled'].includes(current.status)) {
       const job = await this.getJobWithClient(client, id);
-      return { job: job!, outcome: 'cancelled' };
-    });
+      return { job: job!, outcome: 'terminal' };
+    }
+    if (current.status === 'running') {
+      if (!current.cancel_requested_at) {
+        await client.query(
+          `UPDATE jobs SET cancel_requested_at = clock_timestamp(), updated_at = clock_timestamp(), revision = revision + 1 WHERE id = $1`,
+          [id],
+        );
+        await client.query(
+          `INSERT INTO job_events(job_id, type, from_status, to_status, attempt_no, worker_id)
+           VALUES ($1, 'cancellation_requested', 'running', 'running', $2, $3)`,
+          [id, current.attempts_started, current.lease_owner],
+        );
+      }
+      const job = await this.getJobWithClient(client, id);
+      return { job: job!, outcome: 'requested' };
+    }
+    await client.query(
+      `UPDATE jobs SET status = 'cancelled', finished_at = clock_timestamp(), cancel_requested_at = NULL,
+                       updated_at = clock_timestamp(), revision = revision + 1 WHERE id = $1`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO job_events(job_id, type, from_status, to_status, attempt_no)
+       VALUES ($1, 'cancelled', $2, 'cancelled', $3)`,
+      [id, current.status, current.attempts_started || null],
+    );
+    const job = await this.getJobWithClient(client, id);
+    return { job: job!, outcome: 'cancelled' };
   }
 
   async cancelOwned(job: ClaimedJob): Promise<boolean> {

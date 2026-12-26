@@ -33,6 +33,21 @@ const counterPayload = z.object({
 
 export function createHandlers(): ReadonlyMap<string, Handler> {
   return new Map<string, Handler>([
+    ['markdown_stats', async ({ job }) => {
+      const { text } = z.object({ text: z.string().max(32000) }).strict().parse(job.payload);
+      return {
+        words: text.trim() ? text.trim().split(/\s+/u).length : 0,
+        headings: text.split('\n').filter(line => /^#{1,6}\s/.test(line)).length,
+      };
+    }],
+    ['workflow_report', async ({ job }) => {
+      const { inputs } = z.object({ inputs: z.array(z.object({
+        name: z.string().max(32), words: z.number().int().nonnegative(),
+        headings: z.number().int().nonnegative(),
+      })).max(32) }).strict().parse(job.payload);
+      return { documents: inputs.length, total_words: inputs.reduce((n, row) => n + row.words, 0),
+        without_headings: inputs.filter(row => !row.headings).map(row => row.name) };
+    }],
     ['noop', async ({ job, signal }) => {
       const payload = sleepPayload.parse(job.payload);
       await sleep(payload.duration_ms, signal);

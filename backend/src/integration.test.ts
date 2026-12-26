@@ -1,3 +1,4 @@
+import { Workflows } from './workflow.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createPool, migrate, type DatabasePool } from './db.js';
@@ -25,7 +26,7 @@ integration('QueueStore with PostgreSQL', () => {
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE job_redrives, demo_attempt_visits, demo_effects, dead_letters, job_events, job_attempts, idempotency_records, jobs, workers CASCADE');
+    await pool.query('TRUNCATE workflow_events, workflow_steps, workflow_runs, job_redrives, demo_attempt_visits, demo_effects, dead_letters, job_events, job_attempts, idempotency_records, jobs, workers CASCADE');
   });
 
   afterAll(async () => pool?.end());
@@ -88,5 +89,74 @@ integration('QueueStore with PostgreSQL', () => {
     expect((await store.heartbeat(claimed, 5_000)).cancelRequested).toBe(true);
     expect(await store.cancelOwned(claimed)).toBe(true);
     expect((await store.getJob(running.job.id))?.status).toBe('cancelled');
+  });
+
+  const step = (name: string, ...needs: string[]) => ({ name, needs, task: { type: 'noop' } });
+  const plan = { version: 1, concurrency: 1, steps: [
+    step('a'), step('b'), { ...step('c', 'a', 'b'), approval: true },
+  ] };
+  async function settle(success = true) {
+    const [job] = await store.claim(randomUUID(), ['default'], 1, 5000);
+    if (success) await store.succeed(job!, { ok: true });
+    else await store.fail(job!, 'permanent_failure', 'Test', 'expected');
+  }
+
+  it('serializes concurrent starts, bounds parallelism and rejects changed intent', async () => {
+    const flows = new Workflows(pool);
+    const id = randomUUID();
+    await Promise.all(Array.from({ length: 8 }, () => flows.start(plan, id)));
+    expect((await flows.history(id))).toHaveLength(1);
+    expect((await flows.advance(id)).jobs).toHaveLength(1);
+    await expect(flows.start({ ...plan, concurrency: 2 }, id)).rejects.toThrow('already used');
+    await settle();
+    await Promise.all(Array.from({ length: 8 }, () => new Workflows(pool).advance(id)));
+    expect((await pool.query('SELECT id FROM jobs')).rows).toHaveLength(2);
+  });
+
+  it('survives coordinator replacement and binds approval to input and revision', async () => {
+    const { id } = await new Workflows(pool).start(plan);
+    await settle();
+    const flows = new Workflows(pool);
+    expect((await flows.advance(id)).waiting).toHaveLength(0);
+    await settle();
+    const waiting = await flows.advance(id);
+    const approve = { kind: 'approve' as const, name: 'c', revision: waiting.revision, digest: waiting.waiting[0].digest };
+    await expect(flows.advance(id, { ...approve, digest: 'wrong' })).rejects.toThrow('mismatched');
+    await flows.advance(id, { kind: 'pause' });
+    await expect(flows.advance(id, approve)).rejects.toThrow('unavailable');
+    const resumed = await flows.advance(id, { kind: 'resume' });
+    await expect(flows.advance(id, approve)).rejects.toThrow('Stale');
+    const results = await Promise.allSettled([1, 2].map(() =>
+      flows.advance(id, { ...approve, revision: resumed.revision })));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    await settle();
+    expect((await flows.advance(id)).state).toBe('succeeded');
+    const events = await flows.history(id);
+    expect(events.filter(e => e.event === 'approve:c')).toHaveLength(1);
+    expect(events.at(-1).snapshot.jobs).toHaveLength(3);
+  });
+
+  it('fails closed and cancels queued siblings on a dead letter', async () => {
+    const flows = new Workflows(pool);
+    const { id } = await flows.start({ ...plan, concurrency: 2 });
+    await settle(false);
+    const run = await flows.advance(id);
+    expect(run.state).toBe('failed');
+    expect(run.jobs.map((j: { status: string }) => j.status).sort()).toEqual(['cancelled', 'dead_lettered']);
+  });
+
+  it('stops dispatch on pause and propagates cancellation to a running child', async () => {
+    const flows = new Workflows(pool);
+    const { id } = await flows.start(plan);
+    await flows.advance(id, { kind: 'pause' });
+    await settle();
+    expect((await flows.advance(id)).jobs).toHaveLength(1);
+    await flows.advance(id, { kind: 'resume' });
+    const [job] = await store.claim(randomUUID(), ['default'], 1, 5000);
+    expect((await flows.advance(id, { kind: 'cancel' })).state).toBe('cancelled');
+    expect((await store.heartbeat(job!, 5000)).cancelRequested).toBe(true);
+    expect(await store.succeed(job!, {})).toBe(false);
+    await store.cancelOwned(job!);
+    expect((await flows.advance(id)).jobs).toHaveLength(2);
   });
 });

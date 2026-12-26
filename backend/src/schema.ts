@@ -146,5 +146,28 @@ CREATE INDEX IF NOT EXISTS job_events_recent_idx ON job_events (occurred_at DESC
 CREATE INDEX IF NOT EXISTS workers_last_seen_idx ON workers (last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idempotency_expiry_idx ON idempotency_records (expires_at);
 
-INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  id uuid PRIMARY KEY,
+  graph jsonb NOT NULL,
+  state text NOT NULL CHECK (state IN ('active','paused','succeeded','failed','cancelled')),
+  revision integer NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS workflow_steps (
+  run_id uuid REFERENCES workflow_runs(id),
+  name text NOT NULL,
+  job_id uuid UNIQUE NOT NULL REFERENCES jobs(id),
+  PRIMARY KEY(run_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS workflow_events (
+  run_id uuid REFERENCES workflow_runs(id),
+  revision integer NOT NULL,
+  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  event text NOT NULL,
+  snapshot jsonb NOT NULL,
+  PRIMARY KEY(run_id, revision)
+);
+
+INSERT INTO schema_migrations(version) VALUES (1),(2) ON CONFLICT DO NOTHING;
 `;
